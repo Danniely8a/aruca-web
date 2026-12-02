@@ -18,7 +18,7 @@ import {
 import { company } from "@/lib/data/company";
 import { services } from "@/lib/data/services";
 import { useBrands } from "@/lib/hooks/useBrands";
-import { useProducts } from "@/lib/hooks/useProducts";
+import { useFeaturedProducts } from "@/lib/hooks/useFeaturedProducts";
 import HeroSlideshow from "@/components/HeroSlideshow";
 import BrandSpotlight from "@/components/BrandSpotlight";
 import ProductImage from "@/components/ProductImage";
@@ -49,7 +49,7 @@ const stagger = {
 };
 
 export default function Home() {
-  const { products } = useProducts();
+  const products = useFeaturedProducts();
   const { brands } = useBrands();
   return (
     <>
@@ -332,7 +332,7 @@ export default function Home() {
           </motion.div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-            {products.filter(p => p.featured).slice(0, 7).map((product, index) => (
+            {products.map((product, index) => (
               <motion.div
                 key={product.id}
                 initial={{ opacity: 0, y: 20 }}

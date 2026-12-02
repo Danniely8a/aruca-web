@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { company } from "@/lib/data/company";
 import { useCart } from "@/lib/context/CartContext";
-import { useProducts, type Product } from "@/lib/hooks/useProducts";
+import { useProductDetail, type RelatedCard } from "@/lib/hooks/useProductDetail";
 import { LEGACY_SLUGS } from "@/lib/legacySlugs";
 import Breadcrumbs from "@/components/ui/Breadcrumbs";
 import ProductImage from "@/components/ProductImage";
@@ -73,42 +73,17 @@ function CatalogError({ onRetry }: { onRetry: () => void }) {
 
 function ProductNotFound({
   rawSlug,
-  products,
+  suggestions: initialSuggestions,
 }: {
   rawSlug: string;
-  products: Product[];
+  suggestions: RelatedCard[];
 }) {
   const router = useRouter();
   const [query, setQuery] = useState(() =>
     rawSlug.replace(/[-_]+/g, " ").trim()
   );
 
-  const suggestions = useMemo(() => {
-    const tokens = [
-      ...new Set(
-        rawSlug
-          .toLowerCase()
-          .split(/[^a-z0-9]+/)
-          .filter(
-            (t) =>
-              t.length >= 3 &&
-              t !== "gav" &&
-              !/^\d+$/.test(t) &&
-              !/^\d+mm$/.test(t)
-          )
-      ),
-    ];
-    if (!tokens.length || !products.length) return [];
-    const scored = products
-      .map((p) => {
-        const hay = `${p.name} ${p.slug} ${p.brand}`.toLowerCase();
-        const hits = tokens.filter((t) => hay.includes(t)).length;
-        return { p, hits };
-      })
-      .filter((s) => s.hits > 0)
-      .sort((a, b) => b.hits - a.hits);
-    return scored.slice(0, 6).map((s) => s.p);
-  }, [rawSlug, products]);
+  const suggestions = initialSuggestions;
 
   return (
     <section className="pt-32 pb-20">
@@ -197,44 +172,17 @@ export default function ProductDetailPage({
 }) {
   const { slug } = use(params);
   const router = useRouter();
-  const {
-    products: allProducts,
-    loading,
-    error,
-    reload,
-  } = useProducts();
   const { addItem } = useCart();
-
   const rawSlug = decodeSlug(slug);
   const legacyTarget =
     LEGACY_SLUGS[rawSlug] !== undefined ? LEGACY_SLUGS[rawSlug] : LEGACY_SLUGS[slug];
+  const { product, related: relatedProducts, loading, error, reload } = useProductDetail(rawSlug);
 
-  // Link antiguo: redirigir al slug actual
+  // Corregir mayúsculas/encoding: redirigir siempre al slug canonico del producto
   useEffect(() => {
-    const target =
-      LEGACY_SLUGS[decodeSlug(slug)] !== undefined
-        ? LEGACY_SLUGS[decodeSlug(slug)]
-        : LEGACY_SLUGS[slug];
-    if (target) router.replace(`/productos/${target}`);
-  }, [slug, router]);
-
-  // Corregir mayúsculas/encoding: redirigir al slug canónico
-  useEffect(() => {
-    if (loading) return;
-    const decoded = decodeSlug(slug);
-    const ci = allProducts.find(
-      (p) => p.slug.toLowerCase() === decoded.toLowerCase()
-    );
-    if (ci && ci.slug !== slug) router.replace(`/productos/${ci.slug}`);
-  }, [loading, allProducts, slug, router]);
-
-  const product = useMemo(() => {
-    if (!allProducts.length) return undefined;
-    return (
-      allProducts.find((p) => p.slug === rawSlug) ??
-      allProducts.find((p) => p.slug.toLowerCase() === rawSlug.toLowerCase())
-    );
-  }, [allProducts, rawSlug]);
+    if (loading || !product) return;
+    if (product.slug !== slug) router.replace(`/productos/${product.slug}`);
+  }, [loading, product, slug, router]);
 
   if (error) {
     return <CatalogError onRetry={reload} />;
@@ -246,13 +194,9 @@ export default function ProductDetailPage({
 
   if (!product) {
     return (
-      <ProductNotFound key={rawSlug} rawSlug={rawSlug} products={allProducts} />
+      <ProductNotFound key={rawSlug} rawSlug={rawSlug} suggestions={[]} />
     );
   }
-
-  const relatedProducts = allProducts
-    .filter((p) => p.id !== product.id && (p.brand === product.brand || p.category === product.category))
-    .slice(0, 4);
 
   const handleWhatsAppQuote = () => {
     const message = `Hola, me interesa el producto: ${product.name} (${product.brand} ${product.model}). Solicito información y cotización.`;
@@ -271,7 +215,7 @@ export default function ProductDetailPage({
             "@context": "https://schema.org",
             "@type": "Product",
             name: product.name,
-            description: product.description || product.shortDescription,
+            description: product.description || product.short_description,
             image: product.image
               ? product.image.startsWith("http")
                 ? product.image
@@ -461,7 +405,7 @@ export default function ProductDetailPage({
                   <div className="p-4">
                     <h3 className="font-bold text-gray-900">{p.name}</h3>
                     <p className="text-sm text-gray-500 mt-1 line-clamp-2">
-                      {p.shortDescription}
+                      {p.category}
                     </p>
                   </div>
                 </Link>

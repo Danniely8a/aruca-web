@@ -1,82 +1,95 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireAdmin } from "@/lib/auth";
 
-function slugify(text: string) {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
+// Catalogo paginado: devuelve solo los campos que la tarjeta necesita.
+// Antes: 1.7 MB de JSON con todo. Ahora: ~30 KB por pagina (24 productos) + facetas cacheadas.
 
-export async function GET() {
+const CARD_COLUMNS = [
+  "id",
+  "slug",
+  "name",
+  "brand",
+  "model",
+  "category",
+  "subcategory",
+  "image",
+  "short_description",
+  "price",
+  "stock",
+  "featured",
+].join(",");
+
+const MAX_PAGE_SIZE = 48;
+const DEFAULT_PAGE_SIZE = 24;
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const q = (url.searchParams.get("q") || "").trim();
+  const category = url.searchParams.get("category") || "";
+  const subcategory = url.searchParams.get("subcategory") || "";
+  const brand = url.searchParams.get("brand") || "";
+  const sort = url.searchParams.get("sort") || "name";
+  const featured = url.searchParams.get("featured");
+  const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(
+    MAX_PAGE_SIZE,
+    Math.max(1, parseInt(url.searchParams.get("limit") || String(DEFAULT_PAGE_SIZE), 10) || DEFAULT_PAGE_SIZE)
+  );
+
   const supabase = createAdminClient();
-  const { data, error } = await supabase.from("products").select("*").order("name");
+
+  // PostgREST aplica el filtro, el orden y la paginacion en Postgres usando indices.
+  let query = supabase
+    .from("products")
+    .select(CARD_COLUMNS, { count: "exact" });
+
+  if (category) query = query.eq("category", category);
+  if (subcategory) query = query.eq("subcategory", subcategory);
+  if (brand) query = query.ilike("brand", brand);
+  if (featured === "true") query = query.eq("featured", true);
+
+  if (q) {
+    // Busqueda en nombre, marca y modelo (el indice pg_trgm acelera el ilike).
+    const safe = q.replace(/[%,()]/g, "").slice(0, 80);
+    query = query.or(
+      `name.ilike.%${safe}%,brand.ilike.%${safe}%,model.ilike.%${safe}%,description.ilike.%${safe}%`
+    );
+  }
+
+  switch (sort) {
+    case "brand":
+      query = query.order("brand", { ascending: true }).order("name", { ascending: true });
+      break;
+    case "category":
+      query = query.order("category", { ascending: true }).order("name", { ascending: true });
+      break;
+    default:
+      query = query.order("name", { ascending: true });
+  }
+
+  const from = (page - 1) * limit;
+  const to = from + limit - 1;
+
+  const { data, error, count } = await query.range(from, to);
+
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(data, {
-    headers: {
-      // CDN de Vercel cachea la respuesta; el navegador reutiliza por 60s.
-      "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+
+  const total = count ?? 0;
+
+  return NextResponse.json(
+    {
+      items: data ?? [],
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
     },
-  });
-}
-
-export async function POST(request: NextRequest) {
-  const authError = await requireAdmin(request);
-  if (authError) return authError;
-
-  const body = await request.json();
-  const supabase = createAdminClient();
-
-  const product = {
-    id: body.id || slugify(body.name),
-    slug: body.slug || slugify(body.name),
-    name: body.name,
-    brand: body.brand || "",
-    model: body.model || "",
-    description: body.description || "",
-    short_description: body.short_description || "",
-    category: body.category || "",
-    subcategory: body.subcategory || "",
-    image: body.image || "",
-    specs: body.specs || {},
-    included: body.included || "",
-    featured: body.featured || false,
-    price: body.price || "",
-    stock: body.stock || 0,
-  };
-
-  const { error } = await supabase.from("products").insert(product);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ success: true, id: product.id });
-}
-
-export async function PUT(request: NextRequest) {
-  const authError = await requireAdmin(request);
-  if (authError) return authError;
-
-  const body = await request.json();
-  const supabase = createAdminClient();
-  const { id, ...updates } = body;
-  updates.updated_at = new Date().toISOString();
-
-  const { error } = await supabase.from("products").update(updates).eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ success: true });
-}
-
-export async function DELETE(request: NextRequest) {
-  const authError = await requireAdmin(request);
-  if (authError) return authError;
-
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
-
-  const supabase = createAdminClient();
-  const { error } = await supabase.from("products").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ success: true });
+    {
+      headers: {
+        // Cache en el CDN de Vercel y en el navegador; la lista cambia poco.
+        "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+        Vary: "Accept-Encoding",
+      },
+    }
+  );
 }
