@@ -8,6 +8,8 @@ import type { ImageLoaderProps } from "next/image";
 const MAX_WIDTH = 1920;
 
 export default function imageLoader({ src, width, quality }: ImageLoaderProps): string {
+  // Ya NO se usa (next.config.ts usa el optimizador nativo de Next + sharp).
+  // Se conserva solo por compatibilidad; no debe volver a apuntar a weserv.nl.
   const q = Math.min(85, Math.max(60, quality ?? 75));
   const rounded = Math.round(Math.min(MAX_WIDTH, Math.max(48, width)) / 32) * 32;
 

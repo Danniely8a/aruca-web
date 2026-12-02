@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -455,7 +456,7 @@ export default function CatalogoPage() {
                 <div className="flex items-center gap-4">
                   {logo && (
                     <div className="w-14 h-14 bg-white rounded-xl flex items-center justify-center border border-gray-100 overflow-hidden flex-shrink-0">
-                      <img src={logo} alt={selectedBrand} className="w-full h-full object-contain p-1" />
+                      <Image src={logo} alt={selectedBrand} width={56} height={56} sizes="56px" className="w-full h-full object-contain p-1" />
                     </div>
                   )}
                   <div>

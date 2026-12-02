@@ -4,7 +4,14 @@ import crypto from "crypto";
 import { signSession, unsignSession, rateLimitByIp, getClientIp } from "@/lib/auth";
 
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@arucamaquinarias.com";
+// Sin hash configurado, bcrypt.compare siempre devuelve false y el panel queda
+// inaccesible sin ninguna pista. Se registra el problema una sola vez.
 const PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || "";
+if (!PASSWORD_HASH) {
+  console.error(
+    "[auth] ADMIN_PASSWORD_HASH no está configurado: el acceso al panel /admin está deshabilitado."
+  );
+}
 
 const LOGIN_ATTEMPTS = new Map<string, { count: number; resetAt: number }>();
 const MAX_ATTEMPTS = 5;

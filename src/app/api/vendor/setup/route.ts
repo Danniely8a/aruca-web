@@ -47,7 +47,20 @@ export async function POST(request: NextRequest) {
     if (error) {
       results.push({ email: v.email, status: "error", message: error.message });
     } else {
-      results.push({ email: v.email, status: "created", message: `ID: ${data.user?.id}` });
+      // Marcar el rol en el perfil para que entre al panel de vendedores
+      if (data.user?.id) {
+        const { error: roleError } = await supabase
+          .from("users")
+          .update({ role: "vendedor" })
+          .eq("id", data.user.id);
+        results.push({
+          email: v.email,
+          status: roleError ? "error" : "created",
+          message: roleError ? roleError.message : `ID: ${data.user.id}`,
+        });
+      } else {
+        results.push({ email: v.email, status: "created", message: "Sin ID" });
+      }
     }
   }
 
