@@ -1,18 +1,47 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Next.js comprime (gzip) las respuestas de Node por defecto; se desactiva con esto.
+  // compile: usa compresion nativa sin volver a comprimir imagenes ya optimizadas.
+  compress: true,
+
+  // Quita el header "X-Powered-By: Next.js"
+  poweredByHeader: false,
+
   images: {
-    // Vercel Hobby devuelve 402 (OPTIMIZED_IMAGE_REQUEST_PAYMENT_REQUIRED) en
-    // /_next/image, lo que rompia TODAS las imagenes del sitio. Usamos un loader
-    // propio (images.weserv.nl) que redimensiona y sirve WebP sin cuota de Vercel.
+    // Loader propio (images.weserv.nl): redimensiona y sirve WebP/AVIF sin cuota de Vercel.
     loader: "custom",
     loaderFile: "./src/lib/imageLoader.ts",
+    // Calidades y tamanos limitados para no generar variantes infinitas.
+    qualities: [60, 75, 85],
+    deviceSizes: [360, 414, 640, 768, 1024, 1280, 1536, 1920],
+    imageSizes: [48, 64, 96, 128, 200, 256, 320, 384],
+    minimumCacheTTL: 60 * 60 * 24 * 30,
     remotePatterns: [
       {
         protocol: "https",
         hostname: "ocuafmydwitrhxhtuole.supabase.co",
       },
     ],
+  },
+
+  async headers() {
+    return [
+      {
+        // Assets inmutables de Next.js
+        source: "/_next/static/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+        ],
+      },
+      {
+        // Imagenes publicas: cachear 30 dias (si cambia el nombre, nueva URL)
+        source: "/assets/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=2592000, stale-while-revalidate=86400" },
+        ],
+      },
+    ];
   },
 };
 

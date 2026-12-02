@@ -17,8 +17,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { useCart } from "@/lib/context/CartContext";
-import { useProducts } from "@/lib/hooks/useProducts";
-import { useBrands } from "@/lib/hooks/useBrands";
+import { useCatalog, useCatalogFacets } from "@/lib/hooks/useCatalog";
 import Breadcrumbs from "@/components/ui/Breadcrumbs";
 import ProductImage from "@/components/ProductImage";
 
@@ -34,64 +33,40 @@ const sortOptions: { value: SortOption; label: string }[] = [
 ];
 
 export default function CatalogoPage() {
-  const { products, loading: productsLoading } = useProducts();
-  const { brands } = useBrands();
+  const { addItem } = useCart();
+  const router = useRouter();
+
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
   const [selectedCategory, setSelectedCategory] = useState("Todos");
   const [selectedSubcategory, setSelectedSubcategory] = useState("Todos");
   const [selectedBrand, setSelectedBrand] = useState("Todos");
-  const { addItem } = useCart();
-  const router = useRouter();
-
-  const categories = useMemo(() => {
-    const unique = Array.from(new Set(products.map((p) => p.category).filter(Boolean)));
-    return unique.sort((a, b) => a.localeCompare(b, "es"));
-  }, [products]);
-
-  // Euroair: compresores, cabezales y capacitores primero en el listado
-  const euroairProductPriority = (p: { category: string; subcategory?: string; name: string }) => {
-    const sub = (p.subcategory || "").toLowerCase();
-    const name = p.name.toLowerCase();
-    if (sub.startsWith("compresores")) return 0;
-    if (sub.includes("cabezal")) return 1;
-    if (sub === "capacitores") return 2;
-    if (name.includes("cabezal")) return 1;
-    if (name.includes("capacitor")) return 2;
-    if (p.category === "Compresores") return 0;
-    return 3;
-  };
-
-  const euroairListPriority = (sub: string) => {
-    const s = sub.toLowerCase();
-    if (s.startsWith("compresores")) return 0;
-    if (s.includes("cabezal")) return 1;
-    if (s === "capacitores") return 2;
-    return 3;
-  };
-
-  const subcategories = useMemo(() => {
-    const base = selectedCategory === "Todos" ? products : products.filter((p) => p.category === selectedCategory);
-    const unique = Array.from(
-      new Set(base.map((p) => p.subcategory).filter((s): s is string => Boolean(s)))
-    );
-    const isEuroair = selectedBrand.toLowerCase() === "euroair";
-    return unique.sort((a, b) => {
-      if (isEuroair) {
-        const pa = euroairListPriority(a);
-        const pb = euroairListPriority(b);
-        if (pa !== pb) return pa - pb;
-      }
-      return a.localeCompare(b, "es");
-    });
-  }, [products, selectedCategory, selectedBrand]);
-
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [sortBy, setSortBy] = useState<SortOption>("name");
   const [showFilters, setShowFilters] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const carouselRef = useRef<HTMLDivElement>(null);
+
+  const facets = useCatalogFacets();
+  const categories = useMemo(() => facets.categories.map((c) => c.name), [facets.categories]);
+
+  const subcategories = useMemo(() => {
+    const base = selectedCategory === "Todos" ? facets.categories : facets.categories.filter((c) => c.name === selectedCategory);
+    return base.map((c) => c.name).filter(Boolean);
+  }, [facets.categories, selectedCategory]);
+
+  // Productos de la pagina actual: el filtrado, el orden y la paginacion
+  // se hacen en Postgres (via /api/products) en vez de descargar todo.
+  const { items: products, total, totalPages, loading: productsLoading } = useCatalog({
+    q: debouncedSearch,
+    category: selectedCategory === "Todos" ? undefined : selectedCategory,
+    subcategory: selectedSubcategory === "Todos" ? undefined : selectedSubcategory,
+    brand: selectedBrand === "Todos" ? undefined : selectedBrand,
+    sort: sortBy,
+    page: currentPage,
+    limit: ITEMS_PER_PAGE,
+  });
 
   const scrollCarousel = useCallback((dir: "left" | "right") => {
     if (carouselRef.current) {
@@ -99,45 +74,8 @@ export default function CatalogoPage() {
     }
   }, []);
 
-  const filteredProducts = useMemo(() => {
-    return products
-      .filter((product) => {
-        const matchesSearch =
-          product.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-          product.brand.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-          product.model.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-          product.description.toLowerCase().includes(debouncedSearch.toLowerCase());
-        const matchesCategory =
-          selectedCategory === "Todos" || product.category === selectedCategory;
-        const matchesSubcategory =
-          selectedSubcategory === "Todos" || product.subcategory === selectedSubcategory;
-        const matchesBrand =
-          selectedBrand === "Todos" || product.brand.toLowerCase() === selectedBrand.toLowerCase();
-        return matchesSearch && matchesCategory && matchesSubcategory && matchesBrand;
-      })
-      .sort((a, b) => {
-        if (selectedBrand.toLowerCase() === "euroair") {
-          const pa = euroairProductPriority(a);
-          const pb = euroairProductPriority(b);
-          if (pa !== pb) return pa - pb;
-        }
-        switch (sortBy) {
-          case "brand":
-            return a.brand.localeCompare(b.brand);
-          case "category":
-            return a.category.localeCompare(b.category);
-          default:
-            return a.name.localeCompare(b.name);
-        }
-      });
-  }, [products, debouncedSearch, selectedCategory, selectedSubcategory, selectedBrand, sortBy]);
-
-  const totalPages = Math.ceil(filteredProducts.length / ITEMS_PER_PAGE);
   const effectivePage = totalPages > 0 ? Math.min(currentPage, totalPages) : currentPage;
-  const paginatedProducts = filteredProducts.slice(
-    (effectivePage - 1) * ITEMS_PER_PAGE,
-    effectivePage * ITEMS_PER_PAGE
-  );
+  const paginatedProducts = products;
 
   const activeFilters =
     (selectedCategory !== "Todos" ? 1 : 0) +
@@ -157,8 +95,6 @@ export default function CatalogoPage() {
   const restoredRef = useRef(false);
 
   // Restaurar filtros y página desde la URL (al volver de un producto o con enlace)
-  // La URL es un sistema externo a React; Next.js no permite useSearchParams sin <Suspense>
-  // en esta ruta estática, por lo que se lee window.location en el montaje.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const brand = params.get("brand");
@@ -167,7 +103,6 @@ export default function CatalogoPage() {
     const page = parseInt(params.get("page") || "", 10);
     const sort = params.get("sort");
     const q = params.get("q");
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (brand) setSelectedBrand(brand);
     if (category) setSelectedCategory(category);
     if (subcategory) setSelectedSubcategory(subcategory);
@@ -345,8 +280,8 @@ export default function CatalogoPage() {
                 className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand cursor-pointer"
               >
                 <option value="Todos">Todas las Marcas</option>
-                {brands.map((brand) => (
-                  <option key={brand.id} value={brand.name}>{brand.name.toUpperCase()}</option>
+                {facets.brands.map((brand) => (
+                  <option key={brand.name} value={brand.name}>{brand.name.toUpperCase()}</option>
                 ))}
               </select>
             </div>
@@ -469,8 +404,8 @@ export default function CatalogoPage() {
                     className="w-full px-4 py-3.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
                   >
                     <option value="Todos">Todas las Marcas</option>
-                    {brands.map((brand) => (
-                      <option key={brand.id} value={brand.name}>{brand.name.toUpperCase()}</option>
+                    {facets.brands.map((brand) => (
+                      <option key={brand.name} value={brand.name}>{brand.name.toUpperCase()}</option>
                     ))}
                   </select>
                 </div>
@@ -509,9 +444,9 @@ export default function CatalogoPage() {
       {/* Brand Carousel - shows when a brand is selected */}
       {selectedBrand !== "Todos" && (() => {
         const isKdt = selectedBrand.toLowerCase() === "kdt";
-        const brandData = brands.find(b => b.name.toLowerCase() === selectedBrand.toLowerCase());
-        const brandProducts = filteredProducts.slice(0, 12);
-        const logo = isKdt ? "/assets/kdt/kdt_ico.png" : brandData?.logo;
+        const brandData = facets.brands.find(b => b.name.toLowerCase() === selectedBrand.toLowerCase());
+        const brandProducts = products.slice(0, 12);
+        const logo = isKdt ? "/assets/kdt/kdt_ico.png" : undefined;
         return (
           <section className={`py-10 sm:py-14 ${isKdt ? "bg-kdt-dark" : "bg-brand"}`}>
             {isKdt && <div className="h-1 w-full bg-kdt-secondary" />}
@@ -530,7 +465,7 @@ export default function CatalogoPage() {
                       </span>
                     )}
                     <h2 className="text-2xl sm:text-3xl font-bold text-white">{selectedBrand.toUpperCase()}</h2>
-                    <p className="text-sm text-white/60">{brandProducts.length} producto{brandProducts.length !== 1 ? "s" : ""} destacado{brandProducts.length !== 1 ? "s" : ""}</p>
+                    <p className="text-sm text-white/60">{total} producto{total !== 1 ? "s" : ""} disponible{total !== 1 ? "s" : ""}</p>
                   </div>
                 </div>
                 <div className="flex gap-2">
@@ -573,8 +508,8 @@ export default function CatalogoPage() {
           </div>
           <div className="mb-4 sm:mb-6 flex items-center justify-between">
             <p className="text-gray-500 text-xs sm:text-sm">
-              <span className="font-semibold text-gray-900">{filteredProducts.length}</span>{" "}
-              producto{filteredProducts.length !== 1 ? "s" : ""} encontrado{filteredProducts.length !== 1 ? "s" : ""}
+              <span className="font-semibold text-gray-900">{total}</span>{" "}
+              producto{total !== 1 ? "s" : ""} encontrado{total !== 1 ? "s" : ""}
               {totalPages > 1 && (
                 <span className="text-gray-400">
                   {" "}&middot; Página {effectivePage} de {totalPages}
@@ -588,7 +523,7 @@ export default function CatalogoPage() {
               <div className="w-10 h-10 border-4 border-brand/20 border-t-brand rounded-full animate-spin mx-auto mb-4" />
               <p className="text-gray-500">Cargando productos...</p>
             </div>
-          ) : filteredProducts.length === 0 ? (
+          ) : paginatedProducts.length === 0 ? (
             <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
               <Package size={64} className="text-gray-300 mx-auto mb-4" />
               <h3 className="text-xl font-semibold text-gray-900 mb-2">No se encontraron productos</h3>
@@ -628,15 +563,15 @@ export default function CatalogoPage() {
                   </div>
                   <div className="p-3 sm:p-5">
                     <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5 sm:mb-2">
-                    <span className="text-[8px] sm:text-[10px] font-bold text-brand bg-brand/10 px-1.5 sm:px-2 py-0.5 rounded-full uppercase tracking-wide">
-                      {product.brand}
-                    </span>
-                    <span className="text-[8px] sm:text-[10px] text-gray-400 hidden sm:inline">{product.category}</span>
-                  </div>
+                      <span className="text-[8px] sm:text-[10px] font-bold text-brand bg-brand/10 px-1.5 sm:px-2 py-0.5 rounded-full uppercase tracking-wide">
+                        {product.brand}
+                      </span>
+                      <span className="text-[8px] sm:text-[10px] text-gray-400 hidden sm:inline">{product.category}</span>
+                    </div>
                     <h3 className="font-bold text-gray-900 text-xs sm:text-sm mb-0.5 sm:mb-1 group-hover:text-brand transition-colors line-clamp-2">
                       {product.name}
                     </h3>
-                    <p className="text-[10px] sm:text-sm text-gray-500 line-clamp-2 mb-2 sm:mb-3">{product.description}</p>
+                    <p className="text-[10px] sm:text-sm text-gray-500 line-clamp-2 mb-2 sm:mb-3">{product.shortDescription}</p>
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-accent-orange group-hover:gap-2 transition-all">
                         Ver<ArrowRight size={12} className="sm:w-3.5 sm:h-3.5" />
@@ -704,7 +639,7 @@ export default function CatalogoPage() {
                         <h3 className="font-bold text-gray-900 mb-1 group-hover:text-brand transition-colors">
                           {product.name}
                         </h3>
-                        <p className="text-sm text-gray-500 mb-3">{product.description}</p>
+                        <p className="text-sm text-gray-500 mb-3">{product.shortDescription}</p>
                         <button
                           onClick={(e) => {
                             e.preventDefault();
@@ -729,15 +664,6 @@ export default function CatalogoPage() {
                         Ver Detalles<ArrowRight size={14} />
                       </span>
                     </div>
-                    {product.specs && (
-                      <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-gray-100">
-                        {Object.entries(product.specs).slice(0, 3).map(([key, value]) => (
-                          <span key={key} className="text-xs text-gray-500 bg-gray-50 px-2 py-1 rounded">
-                            <span className="font-medium">{key}:</span> {value}
-                          </span>
-                        ))}
-                      </div>
-                    )}
                     <span className="sm:hidden inline-flex items-center gap-1 text-sm font-semibold text-accent-orange mt-3">
                       Ver Detalles<ArrowRight size={14} />
                     </span>
