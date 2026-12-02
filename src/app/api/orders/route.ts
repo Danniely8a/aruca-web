@@ -1,17 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getCurrentUser } from "@/lib/supabase/current-user";
 
 export async function GET(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  const user = await getCurrentUser(request);
+  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const adminClient = createAdminClient();
   const { data, error } = await adminClient
     .from("orders")
     .select("*")
-    .eq("user_id", session.user.id)
+    .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -19,9 +18,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  const user = await getCurrentUser(request);
+  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const body = await request.json();
   const adminClient = createAdminClient();
@@ -29,7 +27,7 @@ export async function POST(request: NextRequest) {
   const { data, error } = await adminClient
     .from("orders")
     .insert({
-      user_id: session.user.id,
+      user_id: user.id,
       items: body.items || [],
       total: body.total || "",
       status: "pending_payment",
@@ -57,7 +55,7 @@ export async function POST(request: NextRequest) {
       orderId: data.id,
       orderTotal: data.total,
       userName: body.userName || "Cliente",
-      userEmail: session.user.email,
+      userEmail: user.email,
       userPhone: body.userPhone || "",
     }),
   }).catch(() => {});
@@ -66,9 +64,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const supabase = await createClient();
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  const user = await getCurrentUser(request);
+  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const body = await request.json();
   const { id, ...updates } = body;
@@ -82,7 +79,7 @@ export async function PUT(request: NextRequest) {
     .eq("id", id)
     .single();
 
-  if (!order || order.user_id !== session.user.id) {
+  if (!order || order.user_id !== user.id) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
