@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { normalizeAssetPath } from "@/lib/utils/assetPath";
 
 // Catalogo paginado: devuelve solo los campos que la tarjeta necesita.
 // Antes: 1.7 MB de JSON con todo. Ahora: ~30 KB por pagina (24 productos) + facetas cacheadas.
@@ -76,9 +77,16 @@ export async function GET(request: Request) {
 
   const total = count ?? 0;
 
+  // Las rutas se guardan con el nombre original; el archivo está normalizado.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const items = ((data ?? []) as any[]).map((row) => ({
+    ...row,
+    image: normalizeAssetPath(row.image as string | undefined),
+  }));
+
   return NextResponse.json(
     {
-      items: data ?? [],
+      items,
       total,
       page,
       limit,

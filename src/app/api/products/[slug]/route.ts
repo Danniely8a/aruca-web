@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { normalizeAssetPath } from "@/lib/utils/assetPath";
 
 // Producto individual por slug (+ relacionados). Evita enviar todo el catalogo.
 export async function GET(
@@ -34,8 +35,12 @@ export async function GET(
     .neq("id", data.id)
     .limit(4);
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const normalizeImages = (rows: any[]) =>
+    rows.map((row) => ({ ...row, image: normalizeAssetPath(row.image as string | undefined) }));
+
   return NextResponse.json(
-    { product: data, related: related ?? [] },
+    { product: normalizeImages([data])[0], related: normalizeImages(related ?? []) },
     {
       headers: {
         "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",

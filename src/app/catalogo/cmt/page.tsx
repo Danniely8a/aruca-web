@@ -172,7 +172,7 @@ export default function CMTBrandPage() {
             >
               <div className="relative aspect-square max-w-md mx-auto">
                 <Image
-                  src="/assets/product-images/cmt-orange-tools/283-080-10M.jpg"
+                  src="/assets/product-images/cmt-orange-tools/283-080-10m.jpg"
                   alt="CMT Disco Melamina"
                   fill
                   className="object-contain drop-shadow-2xl"
