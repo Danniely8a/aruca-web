@@ -18,6 +18,7 @@ import {
   Menu,
   X,
   ChevronLeft,
+  Image as ImageIcon,
 } from "lucide-react";
 
 const navItems = [
@@ -25,6 +26,7 @@ const navItems = [
   { href: "/admin/productos", label: "Productos", icon: Package },
   { href: "/admin/categorias", label: "Categorías", icon: FolderTree },
   { href: "/admin/marcas", label: "Marcas", icon: Building2 },
+  { href: "/admin/marcas/logos", label: "Logos de Marcas", icon: ImageIcon },
   { href: "/admin/pedidos", label: "Pedidos", icon: ShoppingCart },
   { href: "/admin/leads", label: "Leads", icon: Users },
   { href: "/admin/whatsapp", label: "WhatsApp", icon: MessagesSquare },
